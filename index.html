@@ -74,6 +74,16 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .hit{position:absolute;border:0;background:transparent;border-radius:14px;cursor:pointer;touch-action:manipulation}
 .hit:active,.hit:focus-visible{background:rgba(255,230,140,.28);outline:2px solid #ffe08a99}
 .supimg{display:block;max-width:100%;max-height:72dvh;margin:0 auto;border-radius:12px;box-shadow:0 10px 34px rgba(0,0,0,.5)}
+.dead{background:#000!important}
+#ov.dead{display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#2b0000 0,#000 75%)!important;animation:gofade .9s both}
+.go{text-align:center;color:#ddd;font-weight:700;padding:16px}
+.go .row{justify-content:center}
+.gotitle{font-family:"Mochiy Pop One",sans-serif;font-size:calc(var(--u,1)*86px);line-height:1.05;color:#c80000;text-shadow:0 6px 0 #400,0 0 30px #f00;animation:slam .6s .5s both,shiver 2.4s 1.2s infinite}
+.gomsg{font-size:1.2em}
+@keyframes gofade{from{opacity:0}}
+@keyframes slam{0%{transform:scale(3);opacity:0}65%{transform:scale(.9);opacity:1}100%{transform:scale(1)}}
+@keyframes shiver{0%,88%,100%{translate:0 0;opacity:1}90%{translate:-6px 0;opacity:.6}93%{translate:6px 2px}96%{translate:-3px 0;opacity:.8}}
+@media (prefers-reduced-motion:reduce){#ov.dead,.gotitle{animation:none}}
 </style>
 </head>
 <body>
@@ -293,6 +303,7 @@ function newRun(level) {
   G.P = { x: -8, y: -20, ang: 0, step: 0, target: 1, tired: 0, kickT: 0, kickDir: 1 }; G.camYaw = 0;
   G.T = []; for (let i = 0; i < L.mates; i++) G.T.push({ x: -20 - i * 3.2 - 2, y: -20, ang: 0, step: i * 2, target: 1, v: rnd(0.93, 1.04), cool: 0, col: MCOL[i], said: 0, pend: true });
   G.coach = { x: 0, y: -28, ang: 90 * DEG, state: 'watch', t: 0, dur: rnd(4, 6), ph: rnd(0, TAU), notice: 0, bubble: null, tapeIdx: -1, tapeT: 0 };
+  G.down = {}; G.flying = []; G.hit = []; G.left = DECOYS.length + 1; G.secret = false;
   say('coach', 'ちゃんと走れよ〜', 2.2);
   showHint('角に近づいたらタップ！ コーンをポコッと内側へ。黄色い視界の中はNG！', 6);
 }
@@ -405,6 +416,7 @@ function update(dt) {
   G.time += dt; G.shake = Math.max(0, G.shake - dt * 2); G.flash = Math.max(0, G.flash - dt * 2.4);
   G.fx && G.fx.forEach(f => { f.t += dt; f.x += f.vx * dt; f.z += f.vz * dt; f.h += f.vh * dt; f.vh -= 14 * dt; if (f.h < 0) { f.h = 0; f.vh *= -0.3; } }); G.fx = (G.fx || []).filter(f => f.t < f.life);
   G.pops && G.pops.forEach(p => { p.t += dt; p.h += dt * 1.6; }); G.pops = (G.pops || []).filter(p => p.t < 1.0);
+  (G.flying || []).forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 700 * dt; f.a += f.va * dt; }); G.flying = (G.flying || []).filter(f => f.t < 2);
   if (G.big) { G.big.t += dt; if (G.big.t > 1.8) G.big = null; }
   if (G.P) { G.P.kickT = Math.max(0, G.P.kickT - dt * 4); G.camYaw += angDiff(G.P.ang, G.camYaw) * Math.min(1, dt * 3.4); }
   if (G.C) G.C.forEach(cn => { cn.spin = Math.max(0, (cn.spin || 0) - dt * 2.5); });
@@ -418,8 +430,20 @@ function update(dt) {
     G.coach.t += dt; if (G.caughtT > 2.4) { if (G.over === 'strikes') { G.state = 'end'; G.endT = 0; SFX.over(); } else { G.state = 'play'; G.coach.state = 'watch'; G.coach.t = 0; G.coach.dur = rnd(4, 6); } } updateHud();
   } else if (G.state === 'end') { G.endT += dt; G.P && (G.P.tired = G.over ? 1 : 0); if (G.endT > 1.6 && !G.endShown) { G.endShown = true; showEnd(); } }
 }
+function knock(t, x) {
+  G.down[t.id] = true; G.left--; G.hit = G.hit.filter(k => k.id !== t.id);
+  const dir = x < t.x ? 1 : -1;
+  G.flying.push({ x: t.x, y: t.y, w: t.w, h: t.h, vx: dir * rnd(380, 620), vy: -rnd(520, 760), a: 0, va: dir * rnd(9, 15), t: 0 });
+  if (t.id === 'm') { const c = G.coach; if (c.state === 'tape') G.C[c.tapeIdx].glow = 0; c.state = 'down'; c.notice = 0; G.bubbles = G.bubbles.filter(b => b.who !== 'coach'); }
+  G.shake = 0.5; G.flash = 0.25;
+  tone('square', 900, 160, 0.16, 0.25); noise(0.15, 0.25, 1500, 'bandpass'); tone('sine', 500, 1600, 0.45, 0.14, 0.08);
+  if (!G.left) { big('全員撃破！！'); G.secret = true; G.state = 'end'; G.over = null; G.endT = 0; G.endShown = false; G.viewHold = false; viewBtn.classList.add('hidden'); $('#hint').classList.remove('show'); SFX.clear(); }
+}
 function tapAt(x, y) {
   if (G.state !== 'play') return;
+  let t = null, td = 1;
+  (G.hit || []).forEach(k => { const d = Math.hypot((k.x - x) / Math.max(k.w * 0.55, TOUCH ? 28 : 20), (k.y - y) / Math.max(k.h * 0.55, TOUCH ? 30 : 22)); if (d < td) { td = d; t = k; } });
+  if (t) { knock(t, x); return; }
   if (G.coach.state === 'tape') {
     let bi = -1, bd = 1e9; G.C.forEach((cn, i) => { const p = proj(cn.x, 0.8, cn.y); if (!p) return; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; bi = i; } });
     if (bi >= 0 && bd < (TOUCH ? 58 : 44) && dd(G.C[bi]) > 0.3 && Math.hypot(G.C[bi].x - G.P.x, G.C[bi].y - G.P.y) > 6) { restoreCone(bi); return; }
@@ -513,15 +537,21 @@ function render() {
   // ベンチの仲間たち
   [[-9, '#ffd23a'], [-3, '#6ac0ff'], [3, '#ff9ac0'], [9, '#9aff9a']].forEach(([bx, col]) => push(bx, 31.4, p => { const k = p.k; ctx.fillStyle = '#6a4a2a'; ctx.fillRect(p.x - k * 2, p.y - k * 0.8, k * 4, k * 0.8); ctx.fillStyle = col; ctx.fillRect(p.x - k * 0.55, p.y - k * 2, k * 1.1, k * 1.3); ctx.fillStyle = '#f0c8a0'; ctx.beginPath(); ctx.arc(p.x, p.y - k * 2.45, k * 0.42, 0, TAU); ctx.fill(); }));
   C.forEach(cn => push(cn.x, cn.y, p => { const sz = Math.min(0.72 * p.k, 70); drawCone3(ctx, p.x, p.y, sz, (cn.hop || 0) * 1.4 * sz, (cn.spin || 0) * 5, cn.glow); }));
-  const person = (e, o, face) => { const p = proj(e.x, 0, e.y); if (!p) return; objs.push({ d: p.z, p, draw: p => {
+  G.hit = [];
+  const person = (e, o, face, id) => { const p = proj(e.x, 0, e.y); if (!p) return; objs.push({ d: p.z, p, draw: p => {
+    if (id !== undefined && FACE_C.naturalWidth) {
+      const ar = FACE_C.naturalWidth / FACE_C.naturalHeight;
+      if (tb > 0.5) { const r = 1.7 * p.k * (o.big ? 1.15 : 1), fw = r * 4.5; G.hit.push({ id, x: p.x, y: p.y - r * 0.05, w: fw, h: fw / ar }); }
+      else { const h = 2.0 * p.k * (o.big ? 1.12 : 1), fh = h * 1.2; G.hit.push({ id, x: p.x, y: p.y - h * 1.34, w: fh * ar, h: fh }); }
+    }
     if (tb > 0.5) { drawPersonTop(ctx, p.x, p.y, 1.7 * p.k * (o.big ? 1.15 : 1), Object.assign({ ang: face - CAMP.yaw - Math.PI / 2 }, o)); }
     else drawPerson3(ctx, p.x, p.y, 2.0 * p.k * (o.big ? 1.12 : 1), Object.assign({ view: personView(face) }, o));
   } }); };
   if (G.P && G.T) {
     G.T.forEach(m => person(m, Object.assign({ step: m.step, t: G.time, sweat: ratioNow() < 0.8, num: '4', run: true }, m.col), m.ang));
     person(P, Object.assign({ step: P.step, tired: P.tired, sweat: G.stamina < 60, t: G.time, num: '7', kickT: P.kickT, kick: P.kickDir, face: FACE_P }, PCOL), P.ang);
-    DECOYS.forEach(d => person({ x: d[0], y: d[1] }, { step: 0, jersey: '#233a6a', pants: '#1c2a4a', hair: '#222', skin: '#e8b88a', coach: true, face: FACE_C, run: false, t: G.time }, Math.atan2(-d[1], -d[0])));
-    person(c, { step: 0, jersey: '#233a6a', pants: '#1c2a4a', hair: '#222', skin: '#e8b88a', cap: '#e8453a', coach: true, face: FACE_C, run: false, notice: c.notice > 0 || c.state === 'yell', big: true, t: G.time }, c.state === 'turn' ? -Math.PI / 2 : Math.PI / 2);
+    DECOYS.forEach((d, i) => { if (!(G.down && G.down[i])) person({ x: d[0], y: d[1] }, { step: 0, jersey: '#233a6a', pants: '#1c2a4a', hair: '#222', skin: '#e8b88a', coach: true, face: FACE_C, run: false, t: G.time }, Math.atan2(-d[1], -d[0]), i); });
+    if (!(G.down && G.down.m)) person(c, { step: 0, jersey: '#233a6a', pants: '#1c2a4a', hair: '#222', skin: '#e8b88a', cap: '#e8453a', coach: true, face: FACE_C, run: false, notice: c.notice > 0 || c.state === 'yell', big: true, t: G.time }, c.state === 'turn' ? -Math.PI / 2 : Math.PI / 2, 'm');
   } else if (G.state === 'title') {
     const a = G.time * 0.9, rx = 13 * Math.cos(a), rz = 13 * Math.sin(a); person({ x: rx, y: rz }, Object.assign({ step: G.time * 9, t: G.time, num: '7', face: FACE_P }, PCOL), a + Math.PI / 2);
   }
@@ -536,6 +566,7 @@ function render() {
 }
 function drawOverlays() {
   const c = G.coach, P = G.P;
+  if (G.state !== 'title') (G.flying || []).forEach(f => { ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a); ctx.drawImage(FACE_C, -f.w / 2, -f.h / 2, f.w, f.h); ctx.restore(); });
   ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   (G.pops || []).forEach(p => { const q = proj(p.x, p.h, p.z); if (!q) return; ctx.globalAlpha = clamp(1.2 - p.t, 0, 1); ctx.font = '400 ' + p.size + 'px ' + FONT; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.85)'; ctx.strokeText(p.text, q.x, q.y); ctx.fillStyle = p.color; ctx.fillText(p.text, q.x, q.y); }); ctx.globalAlpha = 1;
   if (P && (G.bubbles || [])) (G.bubbles).forEach(b => {
@@ -568,7 +599,7 @@ function drawReplayUi() {
 const home = $('#home'), ov = $('#ov'), hud = $('#hud'), viewBtn = $('#viewBtn'), skipBtn = $('#skip');
 const card = h => '<div class="card">' + h + '</div>';
 const btn = (a, label, cls) => '<button type="button" class="btn ' + (cls || '') + '" data-a="' + a + '">' + label + '</button>';
-function showOv(h) { ov.innerHTML = h; ov.classList.remove('hidden'); ov.scrollTop = 0; viewBtn.classList.add('hidden'); skipBtn.classList.add('hidden'); }
+function showOv(h) { ov.classList.remove('dead'); ov.innerHTML = h; ov.classList.remove('hidden'); ov.scrollTop = 0; viewBtn.classList.add('hidden'); skipBtn.classList.add('hidden'); }
 function hideOv() { ov.classList.add('hidden'); }
 let hc = {};
 function setT(id, v) { if (hc[id] !== v) { hc[id] = v; $(id).textContent = v; } }
@@ -597,12 +628,18 @@ function screenBrief(i) {
 }
 function showEnd() {
   const i = G.level, ok = !G.over;
+  if (G.secret) {
+    showOv(card('<h2>裏クリア！</h2><div class="title">監督、全員撃破！</div><p class="lead">走り切る必要なんて、なかった。</p><div class="stats" style="grid-template-columns:1fr"><div><span>かかった時間</span><b>' + G.t.toFixed(1) + '秒</b></div></div><div class="row">' + btn('retry', 'もう一回') + btn('title', 'タイトルへ', 'sub') + '</div>'));
+    return;
+  }
   if (ok) {
     const st = stars(); if (st > SV.stars[i]) { SV.stars[i] = st; persist(); } const last = true, r = G.finalRatio;
     showOv(card('<h2>' + LV[i].name + ' クリア！</h2><div class="stars">' + '★'.repeat(st) + '☆'.repeat(3 - st) + '</div><div class="title">' + titleLine(r) + '</div><div class="stats"><div><span>1周の長さ</span><b>' + Math.round(r * 100) + '%</b></div><div><span>雷</span><b>' + G.strikes + '回</b></div><div><span>のこりスタミナ</span><b>' + Math.round(G.stamina) + '</b></div><div><span>上から見た回数</span><b>' + G.peeks + '回</b></div></div><div class="stats" style="grid-template-columns:1fr"><div><span>いま起きたこと（視点でちがう）</span><p style="margin:4px 0 0;font-size:inherit"><b>走者</b>：ちょっと近道しただけ。<b>監督</b>：少しずつの変化は、なかなか気づけない。<b>上から</b>：四角形がじわじわ縮んでいた。</p></div></div><p class="lead">★：クリア／雷ゼロ／しっかり近道（1周を85%以下にして、体力を残す）</p>' + (last ? '<p>監督「……最近、みんなタイムがいいな。いい練習になってる！」</p>' : '') + '<div class="row">' + (last ? btn('title', 'タイトルへ') : btn('next', 'つぎのレベルへ')) + btn('retry', 'もう一回', 'sub') + '</div>'));
   } else {
     const msgs = G.over === 'strikes' ? ['監督「全員、グラウンド10周だ！！」', '雷3回。さすがにバレすぎた。'] : ['もう…無理…。グラウンドに倒れた。', 'まじめに走りすぎて、力尽きた。'];
-    showOv(card('<h2>' + (G.over === 'strikes' ? '雷、3回…' : '力尽きた…') + '</h2><div class="title">' + msgs[0] + '</div><p class="lead">' + msgs[1] + (G.over === 'stamina' ? ' 近道して体力を温存しよう。' : ' 上から見て、監督の視界の外で蹴ろう。') + '</p><div class="stats"><div><span>周回</span><b>' + G.laps + '/' + G.need + '</b></div><div><span>1周の長さ</span><b>' + Math.round(ratioNow() * 100) + '%</b></div></div><div class="row">' + btn('retry', 'もう一回') + btn('title', 'タイトルへ', 'sub') + '</div>'));
+    showOv('<div class="go" role="alert"><div class="gotitle">GAME<br>OVER</div><p class="gomsg">' + msgs[0] + '</p><p>' + msgs[1] + '</p><div class="row">' + btn('retry', 'もう一回') + btn('title', 'タイトルへ', 'sub') + '</div></div>');
+    ov.classList.add('dead'); hud.classList.add('hidden'); $('#hint').classList.remove('show');
+    [392, 370, 349].forEach((f, k) => tone('sawtooth', f, f * 0.97, 0.35, 0.22, k * 0.4)); tone('sawtooth', 330, 80, 1.6, 0.26, 1.2);
   }
 }
 const ACTS = {
